@@ -6,7 +6,6 @@ namespace App\Tests\Functional\Commerce\ApiPlatform;
 
 use App\Account\Repository\UserRepository;
 use App\Commerce\Cart\TokenGenerator;
-use App\Commerce\Event\OrderCreatedFromCartEvent;
 use App\Commerce\Order\OrderStaticStorage;
 use App\Entity\Cart;
 use App\Entity\CartProduct;
@@ -16,6 +15,7 @@ use App\Entity\Product;
 use App\Entity\User;
 use App\Money\DecimalMoney;
 use App\Tests\Functional\ApiPlatform\ResourceTestUtils;
+use App\Tests\TestUtils\Commerce\CheckoutEventProbe;
 use App\Tests\TestUtils\Fixtures\UserFixtures;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -27,7 +27,6 @@ use PHPUnit\Framework\Attributes\TestDox;
 use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Component\BrowserKit\Cookie;
-use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Mime\Email;
 
@@ -124,6 +123,7 @@ class OrderCheckoutResourceTest extends ResourceTestUtils
 
         self::assertResponseStatusCodeSame(Response::HTTP_CREATED);
         self::assertEmailCount(2);
+        $initialMailEvents = self::getMailerEvents();
         $entityManager = $this->getEntityManager();
         $entityManager->clear();
         self::assertSame($counts['orders'] + 1, $entityManager->getRepository(Order::class)->count([]));
@@ -150,7 +150,7 @@ class OrderCheckoutResourceTest extends ResourceTestUtils
         $entityManager->clear();
         self::assertSame($counts['orders'] + 1, $entityManager->getRepository(Order::class)->count([]));
         self::assertSame($counts['orderProducts'] + 1, $entityManager->getRepository(OrderProduct::class)->count([]));
-        self::assertEmailCount(0);
+        self::assertSame($initialMailEvents, self::getMailerEvents());
     }
 
     #[TestDox('Сбой flush откатывает создание заказа и погашение корзины')]
@@ -199,21 +199,12 @@ class OrderCheckoutResourceTest extends ResourceTestUtils
         $counts = $this->getOrderCounts();
         $client->loginUser($this->getUser(UserFixtures::USER_1_EMAIL), 'website');
         $this->setCartToken($client, $cart['token']);
-        /** @var EventDispatcherInterface $eventDispatcher */
-        $eventDispatcher = self::getContainer()->get(EventDispatcherInterface::class);
-        self::assertInstanceOf(EventDispatcherInterface::class, $eventDispatcher);
-        $listener = static function (OrderCreatedFromCartEvent $event): void {
-            self::assertNotNull($event->getOrder()->getId());
+        $probe = self::getContainer()->get(CheckoutEventProbe::class);
+        self::assertInstanceOf(CheckoutEventProbe::class, $probe);
+        self::assertSame([], $probe->events());
+        $probe->failNextDispatch();
 
-            throw new RuntimeException('Forced post-commit checkout event failure.');
-        };
-        $eventDispatcher->addListener(OrderCreatedFromCartEvent::class, $listener, -255);
-
-        try {
-            $this->requestCheckout($client, ['cartId' => $cart['id']]);
-        } finally {
-            $eventDispatcher->removeListener(OrderCreatedFromCartEvent::class, $listener);
-        }
+        $this->requestCheckout($client, ['cartId' => $cart['id']]);
 
         self::assertResponseStatusCodeSame(Response::HTTP_INTERNAL_SERVER_ERROR);
         self::assertEmailCount(2);
@@ -221,6 +212,13 @@ class OrderCheckoutResourceTest extends ResourceTestUtils
         $entityManager->clear();
         self::assertSame($counts['orders'] + 1, $entityManager->getRepository(Order::class)->count([]));
         self::assertSame($counts['orderProducts'] + 2, $entityManager->getRepository(OrderProduct::class)->count([]));
+        self::assertSame($probe, self::getContainer()->get(CheckoutEventProbe::class));
+        self::assertCount(1, $probe->events());
+        $eventOrderId = $probe->events()[0]->getOrder()->getId();
+        self::assertIsInt($eventOrderId);
+        $order = $entityManager->find(Order::class, $eventOrderId);
+        self::assertInstanceOf(Order::class, $order);
+        self::assertCount(2, $order->getOrderProducts());
         $this->assertCartConsumed($cart);
     }
 
@@ -482,23 +480,15 @@ class OrderCheckoutResourceTest extends ResourceTestUtils
         $counts = $this->getOrderCounts();
         $client->loginUser($this->getUser(UserFixtures::USER_1_EMAIL), 'website');
         $this->setCartToken($client, $cart['token']);
-        /** @var EventDispatcherInterface $eventDispatcher */
-        $eventDispatcher = self::getContainer()->get(EventDispatcherInterface::class);
-        self::assertInstanceOf(EventDispatcherInterface::class, $eventDispatcher);
-        $eventCount = 0;
-        $listener = static function (OrderCreatedFromCartEvent $event) use (&$eventCount): void {
-            ++$eventCount;
-        };
-        $eventDispatcher->addListener(OrderCreatedFromCartEvent::class, $listener);
+        $probe = self::getContainer()->get(CheckoutEventProbe::class);
+        self::assertInstanceOf(CheckoutEventProbe::class, $probe);
+        self::assertSame([], $probe->events());
 
-        try {
-            $this->requestCheckout($client, ['cartId' => $cart['id']]);
-        } finally {
-            $eventDispatcher->removeListener(OrderCreatedFromCartEvent::class, $listener);
-        }
+        $this->requestCheckout($client, ['cartId' => $cart['id']]);
 
         self::assertResponseStatusCodeSame(Response::HTTP_CONFLICT);
-        self::assertSame(0, $eventCount);
+        self::assertSame($probe, self::getContainer()->get(CheckoutEventProbe::class));
+        self::assertSame([], $probe->events());
         $this->assertUnavailableProductsProblem($client, [[
             'cartProductId' => $lineId,
             'reason' => 'unpublished',
@@ -947,6 +937,6 @@ class OrderCheckoutResourceTest extends ResourceTestUtils
 
     private function setCartToken(KernelBrowser $client, string $token): void
     {
-        $client->getCookieJar()->set(new Cookie('CART_TOKEN', $token));
+        $client->getCookieJar()->set(new Cookie('CART_TOKEN', $token, domain: 'localhost'));
     }
 }

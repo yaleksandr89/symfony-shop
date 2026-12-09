@@ -7,6 +7,7 @@ namespace App\Catalog\Repository;
 use App\Entity\Product;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
+use SortDirection;
 
 /** @extends ServiceEntityRepository<Product> */
 class ProductRepository extends ServiceEntityRepository
@@ -29,7 +30,7 @@ class ProductRepository extends ServiceEntityRepository
             ->andWhere('product.slug IS NOT NULL')
             ->andWhere("TRIM(product.slug) != ''")
             ->andWhere('product.category IS NOT NULL')
-            ->orderBy('product.slug', 'ASC')
+            ->orderBy('product.slug', SortDirection::Ascending)
             ->getQuery()
             ->getArrayResult();
 
@@ -53,7 +54,7 @@ class ProductRepository extends ServiceEntityRepository
             ->addSelect('IDENTITY(product.category) AS categoryId')
             ->andWhere('product.isDeleted = false')
             ->andWhere('product.isPublished = true')
-            ->orderBy('product.id', 'DESC');
+            ->orderBy('product.id', SortDirection::Descending);
 
         if (null !== $categoryId) {
             $queryBuilder

@@ -7,6 +7,7 @@ namespace App\Catalog\Repository;
 use App\Entity\ProductImage;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
+use SortDirection;
 
 /** @extends ServiceEntityRepository<ProductImage> */
 class ProductImageRepository extends ServiceEntityRepository
@@ -34,8 +35,8 @@ class ProductImageRepository extends ServiceEntityRepository
             ->addSelect('image.filenameSmall AS filenameSmall')
             ->andWhere('image.product IN (:productIds)')
             ->setParameter('productIds', array_values(array_unique($productIds)))
-            ->orderBy('image.product', 'ASC')
-            ->addOrderBy('image.id', 'ASC')
+            ->orderBy('image.product', SortDirection::Ascending)
+            ->addOrderBy('image.id', SortDirection::Ascending)
             ->getQuery()
             ->getArrayResult();
 

@@ -7,3 +7,7 @@ services:
       $environment: '%kernel.environment%'
       $projectDir: '%kernel.project_dir%'
     tags: ['container.env_var_processor']
+
+  App\Tests\TestUtils\Commerce\CheckoutEventProbe:
+    tags:
+      - { name: kernel.event_listener, event: App\Commerce\Event\OrderCreatedFromCartEvent, priority: -255 }

@@ -64,6 +64,13 @@ class ProductResourceTest extends \App\Tests\Functional\ApiPlatform\ResourceTest
         self::assertSame('PartialCollectionView', $document['view']['@type']);
         self::assertArrayHasKey('first', $document['view']);
         self::assertArrayHasKey('last', $document['view']);
+        self::assertSame('/api/products{?isPublished,category,category[]}', $document['search']['template']);
+        self::assertSame('BasicRepresentation', $document['search']['variableRepresentation']);
+        self::assertSame([
+            ['@type' => 'IriTemplateMapping', 'variable' => 'isPublished', 'property' => 'isPublished', 'required' => false],
+            ['@type' => 'IriTemplateMapping', 'variable' => 'category', 'property' => 'category', 'required' => false],
+            ['@type' => 'IriTemplateMapping', 'variable' => 'category[]', 'property' => 'category', 'required' => false],
+        ], $document['search']['mapping']);
 
         $expectedIri = $this->uriKey . '/' . $product->getUuid();
         $member = $this->findMemberByIri($document['member'], $expectedIri);
@@ -478,6 +485,22 @@ class ProductResourceTest extends \App\Tests\Functional\ApiPlatform\ResourceTest
         self::assertResponseStatusCodeSame(Response::HTTP_OK);
         $document = $this->getResponseDecodedContent($client);
 
+        $filterNames = ['isPublished', 'category', 'category[]'];
+        $filters = [];
+        foreach ($document['paths'][$this->uriKey]['get']['parameters'] as $parameter) {
+            if (in_array($parameter['name'], $filterNames, true)) {
+                $filters[] = [$parameter['name'], $parameter['in'], $parameter['required'], $parameter['schema'], $parameter['style'], $parameter['explode']];
+            }
+        }
+        self::assertSame([
+            ['isPublished', 'query', false, ['type' => 'boolean'], 'form', false],
+            ['category', 'query', false, ['type' => 'string'], 'form', false],
+            ['category[]', 'query', false, ['type' => 'array', 'items' => ['type' => 'string']], 'form', true],
+        ], $filters);
+        foreach ([[$this->uriKey, 'post'], [$this->uriKey . '/{uuid}', 'get'], [$this->uriKey . '/{uuid}', 'patch']] as [$path, $method]) {
+            self::assertSame([], array_intersect($filterNames, array_column($document['paths'][$path][$method]['parameters'] ?? [], 'name')));
+        }
+
         foreach (['post', 'patch'] as $method) {
             $path = 'post' === $method ? $this->uriKey : $this->uriKey . '/{uuid}';
             $contentType = 'post' === $method ? 'application/json' : 'application/merge-patch+json';
@@ -602,8 +625,8 @@ class ProductResourceTest extends \App\Tests\Functional\ApiPlatform\ResourceTest
         self::assertSame($originalTitle, $unchangedProduct->getTitle());
     }
 
-    #[TestDox('Фильтр товаров принимает числовой идентификатор категории без отдельного маршрута')]
-    public function testProductCategorySearchFilterAcceptsNumericIdWithoutCategoryItemRoute(): void
+    #[TestDox('Фильтр категорий принимает целые идентификаторы и отклоняет весь список при недопустимом значении')]
+    public function testProductCategoryFilterAcceptsIntegerIdsAndRejectsAnInvalidSelection(): void
     {
         $client = self::createClient();
         /** @var RouterInterface $router */
@@ -624,9 +647,21 @@ class ProductResourceTest extends \App\Tests\Functional\ApiPlatform\ResourceTest
             ->setQuantity(1)
             ->setIsPublished(true)
             ->setCategory($otherCategory);
+        $draft = new Product()
+            ->setTitle('Draft product ' . $suffix)
+            ->setPrice('10.00')
+            ->setQuantity(1)
+            ->setCategory($selectedCategory);
+        $deleted = new Product()
+            ->setTitle('Deleted product ' . $suffix)
+            ->setPrice('10.00')
+            ->setQuantity(1)
+            ->setIsPublished(true)
+            ->setIsDeleted(true)
+            ->setCategory($selectedCategory);
         /** @var EntityManagerInterface $entityManager */
         $entityManager = self::getContainer()->get(EntityManagerInterface::class);
-        foreach ([$selectedCategory, $otherCategory, $selectedProduct, $otherProduct] as $entity) {
+        foreach ([$selectedCategory, $otherCategory, $selectedProduct, $otherProduct, $draft, $deleted] as $entity) {
             $entityManager->persist($entity);
         }
         $entityManager->flush();
@@ -647,6 +682,75 @@ class ProductResourceTest extends \App\Tests\Functional\ApiPlatform\ResourceTest
         self::assertSame($selectedCategoryId, $numericProduct['category']['id']);
         self::assertSame($selectedCategory->getTitle(), $numericProduct['category']['title']);
         $this->assertPrivateFieldsAreAbsent($numericProduct);
+
+        $otherCategoryId = $otherCategory->getId();
+        $list = 'category[]=' . $selectedCategoryId . '&category[3]=' . $otherCategoryId;
+        $accepted = [
+            'category=000' . $selectedCategoryId => [$selectedProductIri],
+            'category[]=' . $selectedCategoryId . '&category[x]=bad&category[2][]=bad' => [$selectedProductIri],
+            $list . '&isPublished=1' => [$otherProductIri, $selectedProductIri],
+        ];
+        foreach ($accepted as $query => $expectedIris) {
+            $client->request('GET', $this->uriKey . '?' . $query, [], [], self::REQUEST_HEADERS);
+            self::assertResponseStatusCodeSame(Response::HTTP_OK);
+            self::assertSame($expectedIris, array_column($this->getResponseDecodedContent($client)['member'], '@id'));
+        }
+
+        $client->request('GET', $this->uriKey . '?' . $list . '&itemsPerPage=1', [], [], self::REQUEST_HEADERS);
+        self::assertResponseStatusCodeSame(Response::HTTP_OK);
+        $page = $this->getResponseDecodedContent($client);
+        self::assertSame(2, $page['totalItems']);
+        self::assertSame([$otherProductIri], array_column($page['member'], '@id'));
+
+        $client->request('GET', $this->uriKey, [], [], self::REQUEST_HEADERS);
+        self::assertResponseStatusCodeSame(Response::HTTP_OK);
+        $unfilteredIris = array_column($this->getResponseDecodedContent($client)['member'], '@id');
+        foreach (['category=', 'category[x]=bad&category[2][]=bad'] as $query) {
+            $client->request('GET', $this->uriKey . '?' . $query, [], [], self::REQUEST_HEADERS);
+            self::assertResponseStatusCodeSame(Response::HTTP_OK);
+            self::assertSame($unfilteredIris, array_column($this->getResponseDecodedContent($client)['member'], '@id'));
+        }
+
+        foreach ([
+            'category=2147483647',
+            'category=2147483648',
+            'category=9223372036854775808',
+            'category=0',
+            'category=-1',
+            'category=' . $selectedCategoryId . '.0',
+            'category=' . $selectedCategoryId . 'e0',
+            'category=' . rawurlencode($selectedProductIri),
+            'category=' . rawurlencode('/api/categories/' . $selectedCategoryId),
+            $list . '&category[]=bad',
+            $list . '&category[]=',
+        ] as $query) {
+            $client->request('GET', $this->uriKey . '?' . $query, [], [], self::REQUEST_HEADERS);
+            self::assertResponseStatusCodeSame(Response::HTTP_OK);
+            $result = $this->getResponseDecodedContent($client);
+            self::assertSame(0, $result['totalItems'], $query);
+            self::assertSame([], $result['member']);
+        }
+
+        $client->loginUser($this->getUser(UserFixtures::USER_1_EMAIL), 'website');
+        $client->request('GET', $this->uriKey . '?' . $list . '&isPublished=0', [], [], self::REQUEST_HEADERS);
+        self::assertResponseStatusCodeSame(Response::HTTP_OK);
+        self::assertSame([], $this->getResponseDecodedContent($client)['member']);
+
+        $client->loginUser($this->getUser(UserFixtures::USER_ADMIN_1_EMAIL), 'website');
+        $draftIri = $this->uriKey . '/' . $draft->getUuid();
+        foreach ([
+            'isPublished=0' => [$draftIri],
+            'isPublished=1' => [$otherProductIri, $selectedProductIri],
+            'isPublished=FALSE' => [$draftIri, $otherProductIri, $selectedProductIri],
+            'isPublished[]=true' => [$draftIri, $otherProductIri, $selectedProductIri],
+        ] as $query => $expectedIris) {
+            $client->request('GET', $this->uriKey . '?' . $list . '&' . $query, [], [], self::REQUEST_HEADERS);
+            self::assertResponseStatusCodeSame(Response::HTTP_OK);
+            self::assertSame($expectedIris, array_column($this->getResponseDecodedContent($client)['member'], '@id'));
+        }
+        $client->request('GET', $this->uriKey . '?' . $list . '&category[]=bad&isPublished=false', [], [], self::REQUEST_HEADERS);
+        self::assertResponseStatusCodeSame(Response::HTTP_OK);
+        self::assertSame([], $this->getResponseDecodedContent($client)['member']);
     }
 
     private function getStableProduct(string $order = 'ASC'): Product

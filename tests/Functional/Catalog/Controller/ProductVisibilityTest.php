@@ -22,7 +22,7 @@ final class ProductVisibilityTest extends WebTestCase
     #[TestDox('Публичная витрина показывает только доступные товары')]
     public function testPublicStorefrontProductVisibility(): void
     {
-        $client = self::createClient();
+        $client = self::createClient(['debug' => false]);
         $published = $this->createProduct(true, false);
         $unpublished = $this->createProduct(false, false);
         $deleted = $this->createProduct(true, true);
@@ -42,7 +42,7 @@ final class ProductVisibilityTest extends WebTestCase
     #[TestDox('Сессия администратора не даёт просмотреть неопубликованный товар')]
     public function testAdminSessionCannotPreviewUnpublishedProduct(): void
     {
-        $client = self::createClient();
+        $client = self::createClient(['debug' => false]);
         $product = $this->createProduct(false, false);
         $client->loginUser($this->getUser(UserFixtures::USER_ADMIN_1_EMAIL), 'website');
 

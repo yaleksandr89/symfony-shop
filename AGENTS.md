@@ -22,7 +22,7 @@ Current architectural families include:
 
 ```text
 PHP 8.5 (~8.5.0)
-Symfony 8.1
+Symfony 8.2
 API Platform 5
 Doctrine ORM 3 / DBAL 4
 PostgreSQL runtime

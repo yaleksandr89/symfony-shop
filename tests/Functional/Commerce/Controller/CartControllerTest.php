@@ -18,10 +18,10 @@ use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestDox;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
-use Symfony\Bundle\FrameworkBundle\Routing\Router;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\BrowserKit\Cookie;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\RouterInterface;
 
 #[Group('functional')]
 class CartControllerTest extends WebTestCase
@@ -52,7 +52,7 @@ class CartControllerTest extends WebTestCase
         $counts = $this->getOrderCounts();
         $this->setCartToken($client, $cart['token']);
 
-        /** @var Router $router */
+        /** @var RouterInterface $router */
         $router = self::getContainer()->get('router');
         self::assertNull($router->getRouteCollection()->get('main_cart_create'));
 
@@ -80,7 +80,7 @@ class CartControllerTest extends WebTestCase
         $counts = $this->getCartCounts();
         $this->setCartToken($client, $cart['token']);
 
-        /** @var Router $router */
+        /** @var RouterInterface $router */
         $router = self::getContainer()->get('router');
         self::assertNull($router->getRouteCollection()->get('main_api_cart_save'));
 

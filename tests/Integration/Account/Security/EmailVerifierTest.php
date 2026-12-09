@@ -53,11 +53,13 @@ class EmailVerifierTest extends KernelTestCase
     {
         $user = $this->findPersistedUnverifiedUser();
         $signedUrl = $this->emailVerifier->generateEmailSignature('main_verify_email', $user)->getSignedUrl();
+        $now = time();
         $unsignedUrl = self::createUrlWithQuery($signedUrl, [
-            'expires' => (string) (time() - 1),
+            'expires' => (string) ($now - 1),
             'signature' => null,
+            '_expiration' => null,
         ]);
-        $request = Request::create($this->verifyEmailUriSigner->sign($unsignedUrl));
+        $request = Request::create($this->verifyEmailUriSigner->sign($unsignedUrl, $now + 60));
 
         self::assertTrue($this->verifyEmailUriSigner->checkRequest($request));
 
