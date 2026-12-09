@@ -11,6 +11,7 @@ uploads
 /.env.*.local
 /config/secrets/prod/prod.decrypt.private.php
 /config/reference.php
+/config/schema.json
 /public/bundles/
 /var/
 ###< symfony/framework-bundle ###
