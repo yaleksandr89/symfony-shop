@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 namespace App\Entity;
 
-use ApiPlatform\Doctrine\Orm\Filter\BooleanFilter;
-use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
-use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Post;
+use ApiPlatform\Metadata\QueryParameter;
+use ApiPlatform\OpenApi\Model\Parameter as OpenApiParameter;
+use App\Catalog\ApiPlatform\Filter\ProductCollectionFilter;
 use App\Catalog\Repository\ProductRepository;
 use DateTimeImmutable;
 use Doctrine\Common\Collections\ArrayCollection;
@@ -40,6 +40,35 @@ use Symfony\Component\Uid\UuidV4;
         new GetCollection(
             normalizationContext: ['groups' => ['product:list']],
             name: 'api_products_get_collection',
+            parameters: [
+                'isPublished' => new QueryParameter(
+                    schema: ['type' => 'boolean'],
+                    openApi: new OpenApiParameter('isPublished', 'query', '', style: 'form', explode: false),
+                    filter: ProductCollectionFilter::class,
+                    property: 'isPublished',
+                    description: '',
+                    required: false,
+                    constraints: [],
+                    castToNativeType: false,
+                ),
+                'category' => new QueryParameter(
+                    schema: ['type' => 'string'],
+                    openApi: new OpenApiParameter('category', 'query', '', style: 'form', explode: false),
+                    filter: ProductCollectionFilter::class,
+                    property: 'category',
+                    description: '',
+                    required: false,
+                    constraints: [],
+                ),
+                'category[]' => new QueryParameter(
+                    schema: ['type' => 'array', 'items' => ['type' => 'string']],
+                    openApi: new OpenApiParameter('category[]', 'query', '', style: 'form', explode: true),
+                    property: 'category',
+                    description: '',
+                    required: false,
+                    constraints: [],
+                ),
+            ],
         ),
         new Post(
             normalizationContext: ['groups' => ['product:list:write']],
@@ -70,8 +99,6 @@ use Symfony\Component\Uid\UuidV4;
     paginationClientItemsPerPage: true,
     paginationEnabled: true,
 )]
-#[ApiFilter(BooleanFilter::class, properties: ['isPublished'])]
-#[ApiFilter(SearchFilter::class, properties: ['category' => 'exact'])]
 class Product
 {
     #[ApiProperty(identifier: false)]

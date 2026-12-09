@@ -8,6 +8,7 @@ use App\Entity\Category;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
+use SortDirection;
 
 /** @extends ServiceEntityRepository<Category> */
 class CategoryRepository extends ServiceEntityRepository
@@ -31,7 +32,7 @@ class CategoryRepository extends ServiceEntityRepository
             ->andWhere("TRIM(category.slug) != ''")
             ->andWhere('product.isDeleted = false')
             ->andWhere('product.isPublished = true')
-            ->orderBy('category.slug', 'ASC')
+            ->orderBy('category.slug', SortDirection::Ascending)
             ->getQuery()
             ->getArrayResult();
 
@@ -54,7 +55,7 @@ class CategoryRepository extends ServiceEntityRepository
             ->andWhere('category.isDeleted = false')
             ->andWhere('product.isDeleted = false')
             ->andWhere('product.isPublished = true')
-            ->orderBy('category.id', 'ASC')
+            ->orderBy('category.id', SortDirection::Ascending)
             ->getQuery()
             ->getArrayResult();
 
@@ -75,8 +76,8 @@ class CategoryRepository extends ServiceEntityRepository
             ->andWhere('category.isDeleted = false')
             ->andWhere('product.isDeleted = false')
             ->andWhere('product.isPublished = true')
-            ->orderBy('category.id', 'ASC')
-            ->addOrderBy('product.id', 'ASC')
+            ->orderBy('category.id', SortDirection::Ascending)
+            ->addOrderBy('product.id', SortDirection::Ascending)
             ->getQuery()
             ->getArrayResult();
         $covers = $this->productImageRepository->findFirstCoversByProductIds(array_values(array_map(
